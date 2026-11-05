@@ -32,11 +32,12 @@ $map = [ordered]@{
     WorkerMaxRuntimeMinutes     = 'WORKER_MAX_RUNTIME_MINUTES'
     MaxOperationAttempts        = 'MAX_OPERATION_ATTEMPTS'
 }
-$pairs = foreach ($p in $map.Keys) {
+# @(): one setting would otherwise come back as a bare string and be splatted character by character
+$pairs = @(foreach ($p in $map.Keys) {
     $v = Get-Variable -Name $p -ValueOnly
     if ($null -ne $v) { "$($map[$p])=$($v.ToString().ToLowerInvariant())" }
-}
-if (-not $pairs) { Write-Host 'Nothing to change.'; return }
+})
+if ($pairs.Count -eq 0) { Write-Host 'Nothing to change.'; return }
 Invoke-Az functionapp config appsettings set -n $state.functionAppName -g $cfg.ResourceGroup --settings @pairs | Out-Null
 $pairs | ForEach-Object { Write-Ok $_ }
 Write-Host 'Also update deploy.config.psd1 so the next infrastructure deployment keeps these values.'
