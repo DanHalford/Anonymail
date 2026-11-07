@@ -13,6 +13,8 @@
       * keeps ONE inbox rule per (mailbox, destination folder) whose conditions list every live
         alias for that folder, so rule count grows with folders rather than aliases and stays
         inside the mailbox's inbox-rule quota. Rule problems never fail the alias operation.
+        A 'rules' operation (the user changed an alias's folder) changes no address: it only
+        re-syncs the alias's new folder and the folder it left (previousFolderKey).
 
     Aliases are plain secondary SMTP proxy addresses on the owner's mailbox, so mail delivery to
     existing aliases is handled natively by Exchange and does not depend on this service running.
@@ -223,11 +225,14 @@ function Sync-FolderRules([string]$UserId, $Mbx, [object[]]$Items) {
     $rows = @(Get-Entities 'aliases' "PartitionKey eq '$($UserId.Replace("'", "''"))'" 'RowKey,status,folderPath,folderKey,ruleStatus,ruleError')
     $byAddress = @{}
     foreach ($r in $rows) { $byAddress[$r.RowKey] = $r }
-    $touched = @{} # folderKey -> whether a newly activated alias targets it
+    $touched = @{} # folderKey -> whether an alias was newly sent to it (activated, or moved there)
     foreach ($i in $Items) {
+        # The folder an alias was moved away from: re-sync it so the address leaves that rule.
+        $prev = "$($i.Op.previousFolderKey)"
+        if ($i.Op.type -eq 'rules' -and $prev) { $touched[$prev] = [bool]$touched[$prev] }
         $row = $byAddress[$i.Op.address.ToLowerInvariant()]
         if (-not $row -or -not $row.folderKey) { continue }
-        $isNew = $i.Op.type -eq 'add' -and $row.status -eq 'Active'
+        $isNew = $row.status -eq 'Active' -and $i.Op.type -in @('add', 'rules')
         $touched[$row.folderKey] = [bool]$touched[$row.folderKey] -or $isNew
     }
     foreach ($key in @($touched.Keys)) {
@@ -257,7 +262,9 @@ function Sync-FolderRules([string]$UserId, $Mbx, [object[]]$Items) {
 function Complete-Op($Item) {
     $op = $Item.Op
     Set-Entity 'operations' $op.userId $op.opId @{ status = 'Succeeded'; completedAt = (Now); attempts = [int]$Item.Msg.DequeueCount }
-    if ($op.type -eq 'add') {
+    if ($op.type -eq 'rules') {
+        # Rule outcomes are recorded on the aliases by Sync-FolderRules; the address is untouched.
+    } elseif ($op.type -eq 'add') {
         Set-Entity 'aliases' $op.userId $op.address @{ status = 'Active'; activatedAt = (Now); lastError = '' }
     } else {
         # The aliasindex reservation is kept on purpose: removed addresses are never re-issued.
@@ -278,7 +285,11 @@ function Fail-Op($Item, [string]$Reason, [switch]$Permanent) {
         return
     }
     Set-Entity 'operations' $op.userId $op.opId @{ status = 'Failed'; attempts = $attempts; error = $Reason; completedAt = (Now) }
-    if ($op.type -eq 'add') {
+    if ($op.type -eq 'rules') {
+        # The address itself is fine; only the folder move didn't happen.
+        $msg = "Folder rule not updated: $Reason"
+        try { Set-Entity 'aliases' $op.userId $op.address @{ ruleStatus = 'Failed'; ruleError = $msg.Substring(0, [Math]::Min(512, $msg.Length)) } } catch { }
+    } elseif ($op.type -eq 'add') {
         Set-Entity 'aliases' $op.userId $op.address @{ status = 'Failed'; lastError = $Reason }
         $local, $domain = $op.address.Split('@')
         Remove-Entity 'aliasindex' $domain $local # never reached Exchange: release the reservation
@@ -311,7 +322,8 @@ function Invoke-MailboxBatch([string]$UserId, [object[]]$Items) {
 
     $existing = @($mbx.EmailAddresses | ForEach-Object { "$_".ToLowerInvariant() })
     $pending = @()
-    foreach ($i in $Items) {
+    $ruleOps = @($Items | Where-Object { $_.Op.type -eq 'rules' })
+    foreach ($i in @($Items | Where-Object { $_.Op.type -ne 'rules' })) {
         $addr = $i.Op.address.ToLowerInvariant()
         $proxy = "smtp:$addr"
         if ($i.Op.type -eq 'add') {
@@ -328,7 +340,14 @@ function Invoke-MailboxBatch([string]$UserId, [object[]]$Items) {
     if ($pending.Count -gt 0) { Set-MailboxAliases $UserId $pending }
 
     # After the operations have settled, so the aliases table reflects what's on the mailbox.
-    try { Sync-FolderRules $UserId $mbx $Items } catch { Write-Warning "Folder rules skipped for ${UserId}: $_" }
+    try { Sync-FolderRules $UserId $mbx $Items } catch {
+        $err = "$_"
+        Write-Warning "Folder rules skipped for ${UserId}: $err"
+        # A 'rules' operation is nothing but this sync, so let it retry.
+        foreach ($i in $ruleOps) { Fail-Op $i "Folder rule sync failed: $err" }
+        return
+    }
+    foreach ($i in $ruleOps) { Complete-Op $i }
 }
 
 function Set-MailboxAliases([string]$UserId, [object[]]$pending) {
@@ -370,7 +389,7 @@ try {
         foreach ($m in $messages) {
             try {
                 $op = $m.MessageText | ConvertFrom-Json
-                if (-not ($op.opId -and $op.userId -and $op.address -and $op.type -in @('add', 'remove'))) { throw 'missing fields' }
+                if (-not ($op.opId -and $op.userId -and $op.address -and $op.type -in @('add', 'remove', 'rules'))) { throw 'missing fields' }
                 $items += [pscustomobject]@{ Msg = $m; Op = $op }
             } catch {
                 Write-Audit 'queue.poison' $m.MessageId 'failed' "Unreadable message removed: $_"

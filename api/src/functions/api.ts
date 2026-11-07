@@ -1,5 +1,5 @@
 import { app } from '@azure/functions';
-import { CreateRequest, createAlias, getOperation, listAliases, requestRemoval, suggestAddress } from '../lib/aliases';
+import { CreateRequest, createAlias, getOperation, listAliases, requestRemoval, suggestAddress, updateAlias } from '../lib/aliases';
 import { authenticate } from '../lib/auth';
 import { config } from '../lib/config';
 import { creationSuspendedByJobBudget, ensureWorker } from '../lib/dispatcher';
@@ -98,6 +98,23 @@ app.http('aliases-delete', {
     if (!result) throw new HttpError(404, 'not_found', 'Alias not found.');
     await dispatch('remove', (m) => ctx.warn(m));
     return json(202, result);
+  }),
+});
+
+app.http('aliases-update', {
+  methods: ['PATCH'],
+  route: 'aliases/{address}',
+  authLevel: 'anonymous',
+  handler: handle(async (req, ctx) => {
+    const cfg = config();
+    const caller = await authenticate(req, cfg);
+    // Like removal, editing doesn't need current eligibility: it never adds an address, and the
+    // expiry can only be moved within the alias's original maximum lifetime.
+    const body = await readJson<unknown>(req);
+    const result = await updateAlias(caller.userId, decodeURIComponent(req.params.address), body, caller.userId, cfg);
+    if (!result) throw new HttpError(404, 'not_found', 'Alias not found.');
+    if (result.queued) await dispatch('rules', (m) => ctx.warn(m));
+    return json(200, { alias: result.alias });
   }),
 });
 

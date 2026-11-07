@@ -1,3 +1,5 @@
+<p align="center"><img src="web/public/favicon.svg" width="96" height="96" alt="Anonymail logo: an envelope wearing a mask"></p>
+
 # Anonymail
 
 ### Disposable email aliases for Microsoft 365, on your own domain, for about the price of a coffee a month.
@@ -24,11 +26,13 @@ it targets **under A$5 a month**.
 - **🎲 One-click random addresses.** The form greets you with a readable random address such as
   `brave-otter-42@…`, already checked against every address in your organisation. Don't like it?
   Hit **New suggestion**. Prefer your own name? Administrators can allow that too.
-- **📂 Mail sorted automatically.** Choose a folder when you create an alias, and Anonymail sets up
-  an Outlook rule (`Anonymail - Move to Shopping`) so that alias's mail goes straight there. Aliases
-  for the same folder share one rule, so you stay well inside Exchange's rule limits.
+- **📂 Mail sorted automatically.** Choose a folder for an alias, at creation or later, and
+  Anonymail sets up an Outlook rule (`Anonymail - Move to Shopping`) so that alias's mail goes
+  straight there. Aliases for the same folder share one rule, so you stay well inside Exchange's
+  rule limits.
 - **⏳ Self-destructing addresses.** Pick an expiry date and the alias removes itself overnight.
-  Perfect for that one-off competition entry.
+  Perfect for that one-off competition entry. Changed your mind? Move the date, within the
+  lifetime your administrator allows.
 - **📬 Native delivery, no forwarding.** An alias is a real address on your mailbox, so Exchange
   Online Protection, retention, eDiscovery and compliance all work exactly as they do today.
 - **🛟 Nothing to break.** Existing aliases are ordinary mailbox addresses. If Anonymail is down,
@@ -47,7 +51,8 @@ it targets **under A$5 a month**.
 2. The form already shows a fresh, guaranteed-free random address.
 3. Optionally add a **note** ("Qantas competition"), an **expiry date**, and a **folder** to deliver to.
 4. Press **Create alias**. Within a few minutes the address is live.
-5. Their aliases are listed with status, note, folder and expiry. **Remove** retires one for good.
+5. Their aliases are listed with status, note, folder and expiry. Each alias's actions menu can
+   copy the address, **edit** its note, expiry date and folder, or **remove** it for good.
    Removed addresses are never given to anyone else.
 
 ## 🍏 "So it's Hide My Email for work?"
@@ -139,7 +144,8 @@ running deployment with `scripts/Set-OperationalLimits.ps1`:
 - **Which domains** users can pick from.
 - **Quotas:** active aliases per user, creations per user per day, and creations per month for the
   whole organisation.
-- **Lifetime cap:** the latest expiry date a user may choose.
+- **Lifetime cap:** the latest expiry date a user may choose, counted from when the alias was
+  created, so editing the date can't extend it.
 - **Custom names** on or off (`ALLOW_CUSTOM_LOCAL_PART`), and **folder rules** on or off
   (`ALLOW_FOLDER_RULES`).
 - **Pause creation** without affecting removal, expiry or delivery.
@@ -167,7 +173,9 @@ Copy-Item scripts/deploy.config.sample.psd1 scripts/deploy.config.psd1   # then 
 ./scripts/5-Test-Deployment.ps1         # end-to-end checks
 ```
 
-The scripts are idempotent, so re-run them after any change. `scripts/deploy.config.psd1` holds
+The scripts are idempotent, so re-run them after any change. To ship a code update, re-run
+`4-Publish-Application.ps1`; [docs/setup.md](docs/setup.md#updating-an-existing-deployment) explains
+when to publish the worker before the API. `scripts/deploy.config.psd1` holds
 your tenant-specific settings and is deliberately **not** committed. Changed your mind?
 `scripts/Remove-Anonymail.ps1` removes everything. Add `-RemoveAliasesFromMailboxes` to strip the
 aliases and folder rules from mailboxes too.

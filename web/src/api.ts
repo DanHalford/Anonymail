@@ -62,6 +62,12 @@ export class Api {
   /** expiresAt: ISO 8601 instant with offset; omit for "never". folder: path segments from the mailbox root. */
   create = (req: { domain: string; localPart?: string; note?: string; expiresAt?: string; folder?: string[] }) =>
     this.call<{ alias: Alias; operationId: string }>('POST', '/aliases', req);
+  /**
+   * Changes only the fields sent. note: '' clears it. expiresAt: ISO instant with offset, or null
+   * for "never" (the maximum lifetime, when one is set). folder: path segments, or [] for the Inbox.
+   */
+  update = (address: string, changes: { note?: string; expiresAt?: string | null; folder?: string[] }) =>
+    this.call<{ alias: Alias }>('PATCH', `/aliases/${encodeURIComponent(address)}`, changes).then((r) => r.alias);
   remove = (address: string) => this.call<{ operationId: string }>('DELETE', `/aliases/${encodeURIComponent(address)}`);
   operation = (id: string) => this.call<Operation>('GET', `/operations/${encodeURIComponent(id)}`);
 }

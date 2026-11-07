@@ -35,12 +35,17 @@ export interface AliasRecord {
   ruleError?: string;
 }
 
-/** Message placed on the exchange-ops queue and consumed by worker/Invoke-AnonymailWorker.ps1. */
+/**
+ * Message placed on the exchange-ops queue and consumed by worker/Invoke-AnonymailWorker.ps1.
+ * 'rules' changes no address: it re-syncs the inbox rules for the alias's current folder and for
+ * previousFolderKey (the folder it was moved away from), after the user changed its destination.
+ */
 export interface ExchangeOp {
   opId: string;
   userId: string;
-  type: 'add' | 'remove';
+  type: 'add' | 'remove' | 'rules';
   address: string;
+  previousFolderKey?: string;
   reason: 'user' | 'expiry' | 'admin';
   requestedAt: string;
 }
@@ -58,7 +63,11 @@ export async function listAliases(userId: string): Promise<AliasRecord[]> {
 
 function strip<E extends AliasRecord>(e: E): AliasRecord {
   const { address, domain, note, status, createdAt, expiresAt, activatedAt, removedAt, lastOperationId, lastError, folderPath, folderKey, ruleStatus, ruleError } = e;
-  return { address, domain, note, status, createdAt, expiresAt, activatedAt, removedAt, lastOperationId, lastError, folderPath, folderKey, ruleStatus, ruleError };
+  // Merge updates store cleared fields as '' (Table Storage keeps a property unless it is sent).
+  return {
+    address, domain, note: note || undefined, status, createdAt, expiresAt: expiresAt || undefined, activatedAt, removedAt, lastOperationId,
+    lastError, folderPath: folderPath || undefined, folderKey: folderKey || undefined, ruleStatus: ruleStatus || undefined, ruleError,
+  };
 }
 
 /** expiresAt: drop-dead instant (ISO 8601 with offset); omit for "never" (subject to MAX_ALIAS_LIFETIME_DAYS). */
@@ -77,7 +86,7 @@ export async function createAlias(caller: Caller, body: CreateRequest, cfg: AppC
   const requested = body.localPart?.trim().toLowerCase() || undefined;
   const custom = requested && !isGeneratedLocalPart(requested) ? requested : undefined;
   if (custom && !cfg.allowCustomLocalPart) throw new HttpError(400, 'custom_not_allowed', 'Custom alias names are disabled.');
-  const note = body.note?.trim().slice(0, 200) || undefined;
+  const note = normaliseNote(body.note);
   const expiresAt = resolveExpiry(body.expiresAt, cfg);
   const folder = resolveFolder(body.folder);
   if (folder && !cfg.allowFolderRules) throw new HttpError(400, 'folder_rules_disabled', 'Moving alias mail to a folder is disabled.');
@@ -182,6 +191,145 @@ export async function suggestAddress(domainInput: string | undefined, cfg: AppCo
   throw new HttpError(503, 'no_suggestion', 'Could not find a free address. Try again.');
 }
 
+/** Trims and caps a user note; blank means "no note". */
+export function normaliseNote(input: unknown): string | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== 'string') throw new HttpError(400, 'invalid_note', 'Note must be text.');
+  return input.trim().slice(0, 200) || undefined;
+}
+
+/**
+ * Fields of PATCH /aliases/{address}; only the fields present are changed.
+ * note: '' or null clears it. expiresAt: ISO instant with offset, '' or null for "never" (or the
+ * maximum lifetime, when one is set). folder: path segments; [] or null leaves mail in the Inbox.
+ */
+export interface EditRequest { note?: unknown; expiresAt?: unknown; folder?: unknown }
+
+/** The validated outcome of an edit: what to merge into the aliases row and what must follow. */
+export interface AliasEditPlan {
+  /** Properties to merge; cleared values are '' because Merge keeps a property unless it is sent. */
+  changes: Record<string, string>;
+  alias: AliasRecord;
+  expiryChanged: boolean;
+  /** The destination folder changed, so the worker must re-sync the old and new folders' rules. */
+  folderChanged: boolean;
+  previousFolderKey?: string;
+}
+
+const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * Validates an edit against the alias's current state (pure, so it is unit-tested directly).
+ * The note can change on any alias that isn't removed. The expiry and folder only matter while the
+ * address is on the mailbox, so they're fixed once removal starts; the folder also waits until the
+ * alias is Active, because the create operation builds the rule from the row as it then finds it.
+ */
+export function planAliasEdit(row: AliasRecord, body: unknown, cfg: AppConfig, now = new Date()): AliasEditPlan {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid_request', 'Send the fields to change.');
+  const req = body as EditRequest;
+  const wantsNote = has(req, 'note');
+  const wantsExpiry = has(req, 'expiresAt');
+  const wantsFolder = has(req, 'folder');
+  if (!wantsNote && !wantsExpiry && !wantsFolder) throw new HttpError(400, 'invalid_request', 'Nothing to change.');
+  if (row.status === 'Removed') throw new HttpError(409, 'alias_removed', 'Removed aliases cannot be edited.');
+
+  const changes: Record<string, string> = {};
+  const alias: AliasRecord = { ...row };
+
+  if (wantsNote) {
+    const note = normaliseNote(req.note);
+    if ((row.note || undefined) !== note) { changes.note = note ?? ''; alias.note = note; }
+  }
+
+  let expiryChanged = false;
+  if (wantsExpiry) {
+    if (req.expiresAt !== null && typeof req.expiresAt !== 'string') throw new HttpError(400, 'invalid_expiry', 'expiresAt must be text.');
+    // The maximum lifetime counts from creation, so repeated edits can't keep extending an alias.
+    const expiresAt = resolveExpiry(req.expiresAt, cfg, now, new Date(row.createdAt));
+    if ((row.expiresAt || undefined) !== expiresAt) {
+      requireLive(row);
+      changes.expiresAt = expiresAt ?? '';
+      alias.expiresAt = expiresAt;
+      expiryChanged = true;
+    }
+  }
+
+  let folderChanged = false;
+  let previousFolderKey: string | undefined;
+  if (wantsFolder) {
+    const folder = resolveFolder(req.folder);
+    if ((row.folderKey || undefined) !== folder?.key) {
+      requireLive(row);
+      if (folder && !cfg.allowFolderRules) throw new HttpError(400, 'folder_rules_disabled', 'Moving alias mail to a folder is disabled.');
+      if (row.status === 'Pending') throw new HttpError(409, 'operation_pending', 'The alias is still being set up. Change its folder once it is active.');
+      folderChanged = true;
+      previousFolderKey = row.folderKey || undefined;
+      Object.assign(changes, folder
+        ? { folderPath: folder.path, folderKey: folder.key, ruleStatus: 'Pending', ruleError: '' }
+        : { folderPath: '', folderKey: '', ruleStatus: '', ruleError: '' });
+      Object.assign(alias, { folderPath: folder?.path, folderKey: folder?.key, ruleStatus: folder ? 'Pending' : undefined, ruleError: undefined });
+    }
+  }
+  return { changes, alias, expiryChanged, folderChanged, previousFolderKey };
+}
+
+function requireLive(row: AliasRecord) {
+  if (row.status === 'Active' || row.status === 'Pending') return;
+  throw new HttpError(409, 'alias_not_live', row.status === 'Failed'
+    ? 'This alias was never set up, so only its note can be changed.'
+    : 'This alias is being removed, so only its note can be changed.');
+}
+
+/**
+ * Changes an alias's note, drop-dead date and/or destination folder. The note and date are local
+ * metadata (the date only moves the alias's entry in the expiry index); a folder change queues a
+ * 'rules' operation so the worker moves the address between inbox rules. None of this creates an
+ * address, so it is allowed while creation is paused.
+ */
+export async function updateAlias(userId: string, address: string, body: unknown, actor: string, cfg: AppConfig): Promise<{ alias: AliasRecord; queued: boolean } | undefined> {
+  const aliases = await table(T.aliases);
+  const row = await getEntityOrUndefined<AliasRecord>(aliases, userId, address.toLowerCase());
+  if (!row) return undefined;
+  const plan = planAliasEdit(strip(row), body, cfg);
+  if (Object.keys(plan.changes).length === 0) return { alias: plan.alias, queued: false };
+
+  const expiry = await table(T.expiry);
+  const oldExpiry = row.expiresAt || undefined;
+  const newExpiry = plan.alias.expiresAt;
+  // Index the new date before the row points at it, and drop the old entry last, so a failure
+  // part-way never leaves the alias with no expiry entry. A stale entry is harmless: the expiry
+  // scan only acts on entries that still match the alias's current expiresAt.
+  if (plan.expiryChanged && newExpiry) {
+    await expiry.upsertEntity({ partitionKey: expiryBucket(newExpiry), rowKey: row.address, userId, expiresAt: newExpiry }, 'Replace');
+  }
+  try {
+    // A folder change depends on the folder we read, so it must not race another edit. Other
+    // changes merge without an etag so a concurrent worker status update is never refused.
+    await aliases.updateEntity({ partitionKey: userId, rowKey: row.address, ...plan.changes }, 'Merge', plan.folderChanged ? { etag: row.etag } : undefined);
+  } catch (err) {
+    if (isStatus(err, 412)) throw new HttpError(409, 'conflict', 'This alias changed while you were editing it. Reload and try again.');
+    throw err;
+  }
+  if (plan.expiryChanged && oldExpiry && (!newExpiry || expiryBucket(oldExpiry) !== expiryBucket(newExpiry))) {
+    await expiry.deleteEntity(expiryBucket(oldExpiry), row.address).catch((err) => { if (!isStatus(err, 404)) throw err; });
+  }
+
+  // Pending aliases never get here with a folder change (see planAliasEdit).
+  const queued = plan.folderChanged;
+  if (queued) {
+    await enqueue({
+      opId: randomUUID(), userId, type: 'rules', address: row.address, reason: 'user', requestedAt: new Date().toISOString(),
+      previousFolderKey: plan.previousFolderKey,
+    });
+  }
+  const fields = ['note', 'expiresAt', 'folderPath'].filter((k) => k in plan.changes);
+  await audit({
+    actor, action: 'alias.updated', target: row.address, outcome: 'accepted',
+    detail: `fields=${fields.join(',')}${plan.folderChanged ? ` folder=${plan.alias.folderPath ?? 'Inbox'}` : ''}`,
+  });
+  return { alias: plan.alias, queued };
+}
+
 /**
  * Queues removal. Deliberately NOT gated by CREATION_ENABLED or the soft job budget,
  * so restricting creation never blocks removal or expiry.
@@ -210,6 +358,7 @@ async function enqueue(op: ExchangeOp): Promise<void> {
   await (await table(T.operations)).createEntity({
     partitionKey: op.userId, rowKey: op.opId, type: op.type, address: op.address, reason: op.reason,
     status: 'Queued' satisfies OperationStatus, attempts: 0, requestedAt: op.requestedAt,
+    ...(op.previousFolderKey ? { previousFolderKey: op.previousFolderKey } : {}),
   });
   // TTL -1: operations never silently expire from the queue.
   await (await opsQueue()).sendMessage(JSON.stringify(op), { messageTimeToLive: -1 });

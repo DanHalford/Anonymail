@@ -4,7 +4,7 @@ import { requestRemoval } from '../lib/aliases';
 import { pruneAudit } from '../lib/audit';
 import { config } from '../lib/config';
 import { ensureWorker } from '../lib/dispatcher';
-import { T, table } from '../lib/storage';
+import { T, getEntityOrUndefined, table } from '../lib/storage';
 
 /**
  * Daily expiry check. Reads only the expiry index in Table Storage; an empty scan returns
@@ -17,12 +17,20 @@ app.timer('expiry-scan', {
     const cfg = config();
     const today = expiryBucket(new Date().toISOString());
     const expiry = await table(T.expiry);
+    const aliases = await table(T.aliases);
     let queued = 0;
 
     for await (const e of expiry.listEntities<{ userId: string; expiresAt: string }>({
       queryOptions: { filter: `PartitionKey le '${today}'` },
     })) {
       if (Date.parse(e.expiresAt) <= Date.now()) {
+        // The user may have changed the date since this entry was written: an entry that no
+        // longer matches the alias is stale, and the alias's current entry decides instead.
+        const alias = await getEntityOrUndefined<{ expiresAt?: string }>(aliases, e.userId, e.rowKey!);
+        if (!alias || !alias.expiresAt || Date.parse(alias.expiresAt) !== Date.parse(e.expiresAt)) {
+          await expiry.deleteEntity(e.partitionKey!, e.rowKey!);
+          continue;
+        }
         const res = await requestRemoval(e.userId, e.rowKey!, 'expiry', 'system:expiry').catch((err) => {
           ctx.warn(`Expiry of ${e.rowKey} deferred: ${(err as Error).message}`);
           return null; // keep the row; retry tomorrow

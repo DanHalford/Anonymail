@@ -112,6 +112,23 @@ unless you choose one of these:
 This builds and tests the API and publishes it to the Function App. It uploads and publishes the
 runbook, then builds the SPA, writes `config.json` and deploys to SWA.
 
+### Updating an existing deployment
+
+For code changes, re-run this step only. Re-run steps 1–3 only if the change touches the app
+registration, the Bicep template or permissions. `-SkipApi`, `-SkipWorker` and `-SkipWeb`
+publish parts on their own. **Publish the worker before the API** when a release adds a new kind
+of queued operation, as the folder-change release did with `rules`. An older worker treats a
+message it doesn't recognise as unreadable and deletes it:
+
+```powershell
+./scripts/4-Publish-Application.ps1 -SkipApi -SkipWeb   # worker runbook first
+./scripts/4-Publish-Application.ps1 -SkipWorker         # then the API and the web app
+./scripts/5-Test-Deployment.ps1
+```
+
+The script publishes the working copy as it is, so commit first if you want what's deployed to
+match a commit.
+
 ## Step 5: verify
 
 ```powershell

@@ -70,18 +70,21 @@ const MAX_YEARS_MS = 3650 * 86_400_000;
  * time zone, as sent by the SPA) and returns it normalised, or undefined for "never".
  * MAX_ALIAS_LIFETIME_DAYS caps how far ahead the date may be; when set, "never" becomes the cap.
  * The alias is removed by the first daily expiry run after this instant.
+ * capFrom is when the lifetime started: now for a new alias, its creation time when editing one,
+ * so moving the date later can never stretch an alias past the configured maximum lifetime.
  */
-export function resolveExpiry(expiresAt: string | undefined, cfg: AppConfig, now = new Date()): string | undefined {
+export function resolveExpiry(expiresAt: string | undefined | null, cfg: AppConfig, now = new Date(), capFrom = now): string | undefined {
   const capMs = cfg.maxAliasLifetimeDays > 0 ? cfg.maxAliasLifetimeDays * 86_400_000 : MAX_YEARS_MS;
+  const latestMs = capFrom.getTime() + capMs;
   if (expiresAt === undefined || expiresAt === null || expiresAt === '') {
-    return cfg.maxAliasLifetimeDays > 0 ? new Date(now.getTime() + capMs).toISOString() : undefined;
+    return cfg.maxAliasLifetimeDays > 0 ? new Date(latestMs).toISOString() : undefined;
   }
   // Require an explicit offset or Z so the instant is unambiguous.
   const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(expiresAt) ? Date.parse(expiresAt) : NaN;
   if (Number.isNaN(t)) throw new HttpError(400, 'invalid_expiry', 'expiresAt must be an ISO 8601 date-time with a time zone.');
   if (t < now.getTime() + MIN_LEAD_MS) throw new HttpError(400, 'invalid_expiry', 'The expiry date must be in the future.');
-  if (t > now.getTime() + capMs) {
-    const latest = new Date(now.getTime() + capMs).toISOString().slice(0, 10);
+  if (t > latestMs) {
+    const latest = new Date(latestMs).toISOString().slice(0, 10);
     throw new HttpError(400, 'expiry_too_far', `The expiry date can be no later than ${latest}.`);
   }
   return new Date(t).toISOString();

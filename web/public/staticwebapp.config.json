@@ -1,7 +1,7 @@
 {
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/assets/*", "/config.json"]
+    "exclude": ["/assets/*", "/config.json", "/favicon.svg"]
   },
   "routes": [
     { "route": "/config.json", "headers": { "Cache-Control": "no-cache" } }

@@ -4,6 +4,7 @@ import { claimsToCaller } from '../src/lib/auth';
 import { loadConfig } from '../src/lib/config';
 import { lockIsActive } from '../src/lib/dispatcher';
 import { folderKey, resolveFolder } from '../src/lib/folder';
+import { AliasRecord, normaliseNote, planAliasEdit } from '../src/lib/aliases';
 
 const TENANT = '11111111-1111-1111-1111-111111111111';
 const CLIENT = '22222222-2222-2222-2222-222222222222';
@@ -106,5 +107,75 @@ describe('folder targets', () => {
     for (const bad of ['Inbox', [''], ['  '], ['a\\b'], ['tab\there'], [42], Array(11).fill('x'), ['x'.repeat(256)]]) {
       expect(() => resolveFolder(bad), JSON.stringify(bad)).toThrow();
     }
+  });
+});
+
+describe('notes', () => {
+  it('trims, caps and treats blank as no note', () => {
+    expect(normaliseNote('  Qantas  ')).toBe('Qantas');
+    expect(normaliseNote('   ')).toBeUndefined();
+    expect(normaliseNote(undefined)).toBeUndefined();
+    expect(normaliseNote(null)).toBeUndefined();
+    expect(normaliseNote('x'.repeat(300))).toHaveLength(200);
+  });
+  it('rejects non-text', () => {
+    expect(() => normaliseNote(42)).toThrow();
+    expect(() => normaliseNote({})).toThrow();
+  });
+});
+
+describe('editing an alias', () => {
+  const now = new Date('2026-11-02T00:00:00Z');
+  const row: AliasRecord = {
+    address: 'quiet-otter-07@alias.example.com', domain: 'alias.example.com', status: 'Active',
+    createdAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-12-01T00:00:00.000Z', note: 'Qantas',
+    folderPath: 'Inbox\\Travel', folderKey: folderKey('Inbox\\Travel'), ruleStatus: 'Applied',
+  };
+  const plan = (body: unknown, r: AliasRecord = row) => planAliasEdit(r, body, cfg, now);
+
+  it('changes only the fields sent, and nothing when values are unchanged', () => {
+    expect(plan({ note: ' Qantas ' }).changes).toEqual({});
+    expect(plan({ note: '' }).changes).toEqual({ note: '' });
+    expect(plan({ expiresAt: '2026-12-01T00:00:00Z' }).expiryChanged).toBe(false);
+    expect(() => plan({})).toThrow(/Nothing to change/);
+    expect(() => plan([])).toThrow();
+  });
+
+  it('caps the new expiry at the maximum lifetime counted from creation', () => {
+    const p = plan({ expiresAt: '2026-12-24T23:59:59+11:00' });
+    expect(p.changes).toEqual({ expiresAt: '2026-12-24T12:59:59.000Z' });
+    expect(p.expiryChanged).toBe(true);
+    // Created 2026-10-01 with a 90-day cap: no later than 2026-12-30, however late the edit.
+    expect(() => plan({ expiresAt: '2027-01-15T00:00:00Z' })).toThrow(/no later than 2026-12-30/);
+    expect(plan({ expiresAt: null }).alias.expiresAt).toBe('2026-12-30T00:00:00.000Z');
+    expect(planAliasEdit(row, { expiresAt: '' }, { ...cfg, maxAliasLifetimeDays: 0 }, now).changes).toEqual({ expiresAt: '' });
+  });
+
+  it('moves the alias between folders and remembers the old one for the worker', () => {
+    const p = plan({ folder: ['Inbox', 'Shopping'] });
+    expect(p.folderChanged).toBe(true);
+    expect(p.previousFolderKey).toBe(row.folderKey);
+    expect(p.changes).toMatchObject({ folderPath: 'Inbox\\Shopping', folderKey: folderKey('Inbox\\Shopping'), ruleStatus: 'Pending', ruleError: '' });
+    const inbox = plan({ folder: [] });
+    expect(inbox.changes).toEqual({ folderPath: '', folderKey: '', ruleStatus: '', ruleError: '' });
+    expect(inbox.alias.ruleStatus).toBeUndefined();
+    expect(plan({ folder: ['inbox', 'TRAVEL'] }).folderChanged).toBe(false); // same folder, any case
+  });
+
+  it('refuses folder moves when rules are disabled, but still allows moving back to the Inbox', () => {
+    const off = { ...cfg, allowFolderRules: false };
+    expect(() => planAliasEdit(row, { folder: ['Inbox', 'Shopping'] }, off, now)).toThrow(/disabled/);
+    expect(planAliasEdit(row, { folder: null }, off, now).folderChanged).toBe(true);
+  });
+
+  it('only lets the note change once the alias is no longer live', () => {
+    for (const status of ['Removing', 'RemoveFailed', 'Failed'] as const) {
+      expect(plan({ note: 'x' }, { ...row, status }).changes).toEqual({ note: 'x' });
+      expect(() => plan({ expiresAt: '2026-12-10T00:00:00Z' }, { ...row, status })).toThrow(/only its note/);
+      expect(() => plan({ folder: [] }, { ...row, status })).toThrow(/only its note/);
+    }
+    expect(() => plan({ note: 'x' }, { ...row, status: 'Removed' })).toThrow(/cannot be edited/);
+    expect(() => plan({ folder: ['Inbox', 'Shopping'] }, { ...row, status: 'Pending' })).toThrow(/still being set up/);
+    expect(plan({ expiresAt: '2026-12-10T00:00:00Z' }, { ...row, status: 'Pending' }).expiryChanged).toBe(true);
   });
 });

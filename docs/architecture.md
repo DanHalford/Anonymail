@@ -43,6 +43,22 @@
    after `MaxRuntimeMinutes`.
 8. **Status.** The SPA polls the alias list only while something is pending *and* the tab is
    visible. It backs off from 3 s to 30 s and stops after 10 minutes (`web/src/poll.ts`).
+   Polling holds off re-rendering the list while the user is editing an alias.
+9. **Edit.** `PATCH /api/aliases/{address}` changes any of `note`, `expiresAt` and `folder`, and
+   only the fields sent. The rules live in `planAliasEdit` (`api/src/lib/aliases.ts`):
+   - **Note:** any alias except a `Removed` one.
+   - **Expiry:** `Pending` or `Active` aliases. With `MAX_ALIAS_LIFETIME_DAYS` set, the latest
+     date counts from when the alias was **created**, so repeated edits can't keep extending it.
+     Sending `null` or `''` means "never" or, when a cap is set, the latest allowed date. The API
+     writes the new `expiry` index row before updating the alias and deletes the old row last.
+   - **Folder:** `Active` aliases only, because the create operation builds the rule from the row
+     as it finds it then. A folder change queues a `rules` operation (see
+     [Folder rules](#folder-rules)). `[]` or `null` moves mail back to the Inbox, which is allowed
+     even when `ALLOW_FOLDER_RULES=false`.
+
+   Editing doesn't require current eligibility, because it never adds an address. It doesn't
+   count towards creation quotas, and it works while creation is paused. Each edit writes an
+   `alias.updated` audit row that lists the fields that changed.
 
 ## Folder rules
 
@@ -59,6 +75,12 @@ grows with the number of folders, not aliases, and stays well inside the mailbox
   (with ` (2)`, ` (3)` … added if the user already has a rule with that name). Its `RuleIdentity`
   is stored in `inboxrules`, so a rule the user renames is still found.
 - **Removal.** When the last alias for a folder goes, through removal or expiry, the rule is deleted.
+- **Changing an alias's folder.** `PATCH /api/aliases/{address}` with a new `folder` (or `[]` for
+  the Inbox) updates the row and queues a `rules` operation that carries the old folder's key. That
+  operation changes no address: the worker just re-syncs the new folder's rule and the old one, so
+  the alias moves from one rule to the other and an emptied rule is deleted. Moving an alias into a
+  folder counts as a fresh request, like creating one. The folder can change only while the alias is
+  `Active`.
 - **User changes are respected.** If the user deletes the rule in Outlook, the worker doesn't
   recreate it on later removals. Those aliases show `ruleStatus = Missing`. Creating a new alias for
   that folder counts as a fresh request, so a new rule is created then. Edits to other parts of
@@ -68,12 +90,13 @@ grows with the number of folders, not aliases, and stays well inside the mailbox
   The usual cause is a folder that was renamed or deleted between choosing it and the worker
   running.
 - **No extra jobs.** Rules are synced in the same worker job that adds or removes the address.
+  Only a folder change needs a job of its own.
 
 ## Scheduled work
 
 | Function | Schedule | Behaviour |
 |---|---|---|
-| `expiry-scan` | daily at 17:00 UTC (`EXPIRY_SCHEDULE`) | Reads the `expiry` index for buckets on or before today. **If nothing has expired, it doesn't touch the queue or Automation, so no job starts.** It also prunes audit partitions on the 1st of each month. |
+| `expiry-scan` | daily at 17:00 UTC (`EXPIRY_SCHEDULE`) | Reads the `expiry` index for buckets on or before today. An entry whose date no longer matches its alias (the user changed it) is dropped instead. **If nothing has expired, it doesn't touch the queue or Automation, so no job starts.** It also prunes audit partitions on the 1st of each month. |
 | `dispatch-sweep` | every 30 min (`SWEEP_SCHEDULE`) | Peeks the queue (one transaction) and calls `ensureWorker()`. This is the safety net when a dispatch failed or a message is retrying. |
 
 Neither function scans every mailbox in the tenant. Mailboxes are looked up on demand by object ID.
@@ -87,8 +110,8 @@ touches a mailbox.
 |---|---|---|
 | `aliases` | user oid / address | Alias state: `Pending`, `Active`, `Removing`, `Removed`, `Failed` or `RemoveFailed` |
 | `aliasindex` | domain / local part | Keeps each address unique across the organisation. **Never released after activation**, so an address can't be reissued to someone else. |
-| `expiry` | `yyyymmdd` / address | Cheap daily lookup for expiry. The row is deleted once removal is queued. |
-| `operations` | user oid / op id | Status of each operation the SPA can poll |
+| `expiry` | `yyyymmdd` / address | Cheap daily lookup for expiry. The row moves when the user changes the date, and is deleted once removal is queued. |
+| `operations` | user oid / op id | Status of each queued operation: `add`, `remove`, or `rules` (re-sync folder rules after a folder change) |
 | `mailboxes` | `mbx` / user oid | Cached mapping of eligibility and mailbox |
 | `usage` | `user:{oid}` or `global` / counter | Quotas and the monthly count of worker jobs (ETag counters) |
 | `state` | `worker` / `lock` | Single-worker lock and heartbeat |
@@ -126,6 +149,5 @@ touches a mailbox.
   Sending from aliases isn't configured by this scaffold.
 - Folder rules match on message headers. Mail that reaches an alias without the alias appearing
   in any header (for example as a Bcc, or through some mailing lists) stays in the Inbox.
-- An alias's folder is chosen when it's created and can't be changed in the SPA yet.
 - Exchange Online caps proxy addresses per recipient. The default `MAX_ACTIVE_ALIASES_PER_USER` of
   100 stays well under that cap.
