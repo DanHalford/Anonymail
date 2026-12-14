@@ -6,7 +6,7 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "--prefix",
-        "web",
+        "Azure/web",
         "run",
         "dev",
         "--",

@@ -1,11 +1,11 @@
 node_modules/
 dist/
 *.log
-api/local.settings.json
-web/public/config.json
-scripts/deploy.config.psd1
-scripts/.deploy-state.json
-infra/*.json
+Azure/api/local.settings.json
+Azure/web/public/config.json
+Azure/scripts/deploy.config.psd1
+Azure/scripts/.deploy-state.json
+Azure/infra/*.json
 .vscode/
 .DS_Store
 coverage/
