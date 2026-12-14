@@ -1,6 +1,8 @@
 /** Bindings and variables from wrangler.jsonc (vars), `wrangler secret put` and .dev.vars. */
 export interface Env {
   DB: D1Database;
+  /** The web page (../web/dist), served as Workers static assets. */
+  ASSETS?: Fetcher;
   ALIAS_DOMAINS?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

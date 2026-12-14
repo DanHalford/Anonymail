@@ -5,8 +5,9 @@
   "description": "Anonymail Cloudflare edition: API, email routing and expiry in one Worker, with D1.",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "build:web": "npm --prefix ../web install && npm --prefix ../web run build",
+    "dev": "npm run build:web && wrangler dev --port 8787",
+    "deploy": "npm run build:web && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply anonymail --local",
     "db:migrate": "wrangler d1 migrations apply anonymail --remote",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",

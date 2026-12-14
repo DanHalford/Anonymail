@@ -25,8 +25,9 @@ export default {
       }
       return handleApi(req, env, cfg);
     }
-    // The web frontend isn't built yet; it will be served from static assets.
-    return new Response('Anonymail (Cloudflare edition): the web page is not built yet. The API is at /api.', {
+    // Normally only /api/* reaches the Worker (run_worker_first); anything else is the web page.
+    if (env.ASSETS) return env.ASSETS.fetch(req);
+    return new Response('Anonymail: the web page is not deployed. Build ../web and set "assets" in wrangler.jsonc.', {
       status: 404,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     });

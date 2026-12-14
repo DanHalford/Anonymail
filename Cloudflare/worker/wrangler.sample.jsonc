@@ -9,7 +9,18 @@
   // Reachable only on the custom domain that Cloudflare Access protects.
   "workers_dev": false,
   "preview_urls": false,
+  // `wrangler dev` only: keep local requests on localhost (where DEV_USER_EMAIL may skip Access).
+  "dev": { "host": "localhost", "port": 8787 },
   "routes": [{ "pattern": "<anonymail.example.com>", "custom_domain": true }],
+
+  // The web page: build it first (npm run build:web). Only /api/* runs the Worker; every other
+  // path is a static file, and unknown paths fall back to index.html.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
 
   "d1_databases": [
     { "binding": "DB", "database_name": "anonymail", "database_id": "<id from: wrangler d1 create anonymail>", "migrations_dir": "migrations" }

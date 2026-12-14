@@ -15,6 +15,17 @@
         "--strictPort"
       ],
       "port": 5173
+    },
+    {
+      "name": "cloudflare",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "Cloudflare/worker",
+        "run",
+        "dev"
+      ],
+      "port": 8787
     }
   ]
 }

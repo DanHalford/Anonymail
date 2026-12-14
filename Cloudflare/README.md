@@ -4,9 +4,9 @@
 
 ### Disposable email aliases on your own domain, forwarded to any inbox. No Microsoft 365 needed.
 
-> **Status: scaffold, not ready for use.** The Worker (API, mail forwarding, expiry) and its
-> database are written and unit-tested, but there's no web page yet and it hasn't been tested
-> against real mail. See [Not built yet](docs/architecture.md#not-built-yet).
+> **Status: early, not ready for use.** The Worker (API, mail forwarding, expiry), its database
+> and the web page are written and tested locally, but the edition hasn't been deployed to
+> Cloudflare or tested against real mail yet. See [Not built yet](docs/architecture.md#not-built-yet).
 
 This edition gives people the same disposable aliases as the [Azure edition](../Azure/README.md),
 but delivers mail with **Cloudflare Email Routing**. A Cloudflare Worker receives every message
@@ -48,7 +48,7 @@ this edition suits up to about 200 people, and it does no spam filtering of its 
    ```powershell
    cd Cloudflare/worker
    npm install
-   Copy-Item wrangler.sample.jsonc wrangler.jsonc   # then fill in the <…> values
+   Copy-Item wrangler.sample.jsonc wrangler.jsonc   # then fill in every <…> value
    npx wrangler d1 create anonymail                 # put the database_id into wrangler.jsonc
    npm run db:migrate
    ```
@@ -62,7 +62,7 @@ this edition suits up to about 200 people, and it does no spam filtering of its 
 4. **Protect the app hostname with Cloudflare Access.** In Zero Trust, add a self-hosted
    application for the hostname, with a policy for the people allowed to use Anonymail. Copy the
    application's **audience (AUD) tag** and your team domain into `wrangler.jsonc`.
-5. **Deploy:** `npm run deploy`
+5. **Deploy:** `npm run deploy`. This builds the web page (`../web`) and deploys it with the Worker.
 6. **Send the alias domain's mail to the Worker:**
 
    ```powershell
@@ -82,15 +82,30 @@ npm install
 npm test                                  # unit tests, including the SQL against a local SQLite copy of the schema
 npm run typecheck
 Copy-Item .dev.vars.sample .dev.vars      # DEV_USER_EMAIL skips Access on localhost
-Copy-Item wrangler.sample.jsonc wrangler.jsonc
+Copy-Item wrangler.sample.jsonc wrangler.jsonc   # wrangler needs a real-looking route; any hostname will do locally
 npm run db:migrate:local
-npm run dev                               # http://localhost:8787/api/health
+npm run dev                               # builds the page, then serves page and API on http://localhost:8787
 ```
+
+There's no Cloudflare API token locally, so choosing a destination on the page fails with
+"missing its Cloudflare API token". To try the rest of the page, add a verified destination for
+the dev user by hand:
+
+```powershell
+npx wrangler d1 execute anonymail --local --command "INSERT INTO destinations VALUES ('dev:you@example.com', 'you@example.com', 'you@example.com', 'local', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+```
+
+Use the `DEV_USER_EMAIL` from `.dev.vars` in place of `you@example.com`. Insert `NULL` as the
+fifth value instead to see the "check your inbox" screen.
+
+To work on the page with hot reload, run `npm run dev` here and `npm run dev` in `../web`, which
+serves the page on http://localhost:5173 and passes `/api` through to the Worker.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
+| `web/` | The web page (Vite, TypeScript, no framework), served by the Worker as static assets |
 | `worker/src/index.ts` | Worker entry point: `fetch` (API), `email` (routing), `scheduled` (housekeeping) |
 | `worker/src/routing.ts` | The `email` handler and the forward-or-reject decision |
 | `worker/src/aliases.ts` | Creating, listing, editing and removing aliases, with quotas |

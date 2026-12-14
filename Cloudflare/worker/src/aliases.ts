@@ -181,6 +181,17 @@ async function quotaError(env: Env, caller: Caller, cfg: AppConfig, nowIso: stri
   return new HttpError(503, 'monthly_limit', 'The organisation has reached its monthly alias quota.');
 }
 
+/** The user's active aliases and today's creations, for the quota line on the page. */
+export async function userQuotaUsage(env: Env, userId: string, now = new Date()): Promise<{ active: number; today: number }> {
+  const { day } = quotaWindows(now);
+  const row = await env.DB.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM aliases WHERE user_id = ?1 AND status = 'Active' AND (expires_at IS NULL OR expires_at > ?2)) AS active,
+      (SELECT COUNT(*) FROM aliases WHERE user_id = ?1 AND created_at >= ?3) AS today`,
+  ).bind(userId, now.toISOString(), day).first<{ active: number; today: number }>();
+  return { active: row?.active ?? 0, today: row?.today ?? 0 };
+}
+
 /** Proposes a random address that is currently free. Nothing is reserved. */
 export async function suggestAddress(env: Env, domainInput: string | undefined, cfg: AppConfig): Promise<{ localPart: string; domain: string; address: string }> {
   const domain = validateDomain(domainInput ?? cfg.aliasDomains[0], cfg);

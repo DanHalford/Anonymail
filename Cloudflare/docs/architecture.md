@@ -1,8 +1,8 @@
 # Architecture: Cloudflare edition
 
-> **Status: scaffold.** The Worker (API, email routing, expiry) and its database schema exist and
-> are unit-tested. The web frontend and an end-to-end setup script don't exist yet. See
-> [Not built yet](#not-built-yet).
+> **Status: early.** The Worker (API, email routing, expiry), its database schema and the web page
+> exist and are tested locally. The edition hasn't been deployed or tested against real mail yet,
+> and parts of setup are still manual. See [Not built yet](#not-built-yet).
 
 The Cloudflare edition gives people the same disposable aliases as the
 [Azure edition](../../Azure/docs/architecture.md), but delivers mail with **Cloudflare Email
@@ -33,7 +33,7 @@ One Worker does three jobs:
 
 | Handler | Trigger | Job |
 |---|---|---|
-| `fetch` | HTTPS, behind Cloudflare Access | The JSON API used by the web page (and, later, serves the page itself) |
+| `fetch` | HTTPS, behind Cloudflare Access | The JSON API under `/api/*`. Every other path is the web page, served as static assets. |
 | `email` | Email Routing catch-all rule for the alias domain | Looks up the recipient and forwards or rejects the message |
 | `scheduled` | Cron trigger, daily | Retires expired aliases and prunes old audit rows |
 
@@ -89,7 +89,7 @@ free plan covers up to 50 users.
 
 ## Destinations
 
-A destination is the real inbox a user's aliases forward to. In the scaffold each user has one.
+A destination is the real inbox a user's aliases forward to. For now each user has one.
 
 1. `PUT /api/destination` with no body uses the email address the user signed in with. Access has
    already proved they own it. With a body (`{"email": "…"}`), another address is allowed only if
@@ -164,7 +164,7 @@ Every route needs a valid Access token. Errors use the Azure edition's shape:
 
 | Method and route | Does |
 |---|---|
-| `GET /api/me` | The user, their destination and its verification status, and the settings the page needs |
+| `GET /api/me` | The user, their destination and its verification status, the settings the page needs, and their quota use (`active`, `today`) |
 | `PUT /api/destination` | Sets the user's destination (see [Destinations](#destinations)) |
 | `GET /api/aliases` | The user's aliases, newest first, with delivery counters |
 | `GET /api/aliases/suggestion?domain=` | A free random address. Nothing is reserved. |
@@ -176,6 +176,33 @@ Every route needs a valid Access token. Errors use the Azure edition's shape:
 The naming rules (word list, generated-name check, reserved names, validation) and the expiry
 rules (`MAX_ALIAS_LIFETIME_DAYS`, counted from creation) are the same as the Azure edition's.
 For now they're **copied** into `src/alias.ts`. See [Not built yet](#not-built-yet).
+
+## Web page
+
+`web/` is a small Vite and TypeScript page with no framework. It's adapted from the Azure
+edition's page and looks the same.
+
+- **Served by the Worker.** `npm run deploy` builds it into `web/dist`, which Wrangler uploads as
+  static assets. With `run_worker_first: ["/api/*"]`, only API requests run Worker code. Other
+  paths are files, and unknown paths fall back to `index.html`. The security headers (a strict
+  Content Security Policy, among others) come from `web/public/_headers`.
+- **No sign-in code.** Cloudflare Access protects the whole hostname, so the browser has signed
+  in before the page loads, and the page calls `/api` on the same origin with the Access cookie.
+  If the Access session runs out, the API returns `401` and the page offers to reload, which goes
+  through Access again. Sign out uses Access's own `/cdn-cgi/access/logout`.
+- **Destination first.** Until the user has a verified destination, the page shows that step
+  instead of the new-alias form: use the sign-in address (or, if allowed, another), then "check
+  your inbox". It re-checks verification when the user presses "I've clicked the link" or comes
+  back to the tab.
+- **Tags instead of folders**, on the form and in the editor.
+- **No polling.** Aliases are live as soon as they're created, so there's nothing to wait for. The
+  list refreshes when the tab becomes visible, to pick up new delivery counts.
+- **Each alias shows its activity**: messages forwarded, when the last arrived and from which
+  domain, and how many were refused after it stopped working.
+
+For local development, `wrangler.jsonc` sets `dev.host` to `localhost`. Without it, `wrangler dev`
+rewrites request URLs to the route's hostname, and `DEV_USER_EMAIL` (which only works on
+`localhost`) would never apply.
 
 ## Settings
 
@@ -244,10 +271,8 @@ Forwarding is never as clean as native delivery:
 
 ## Not built yet
 
-- **Web frontend.** The Azure edition's page is built around MSAL and Graph. The Cloudflare
-  edition needs a version with the Access session instead of MSAL, a tag field instead of the
-  folder picker, a destination screen, and the delivery counters. The Worker will serve it as
-  static assets.
+- **A real deployment.** Nothing has run on Cloudflare yet: Access, the catch-all rule, the
+  verification email and forwarding real mail all need testing end to end.
 - **Setup automation.** `scripts/Set-CatchAllWorker.ps1` points the domain's catch-all rule at
   the Worker. Creating the D1 database, the Access application and the API token is still manual
   (see the README).

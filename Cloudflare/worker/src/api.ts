@@ -1,4 +1,4 @@
-import { createAlias, CreateRequest, listAliases, removeAlias, suggestAddress, updateAlias } from './aliases';
+import { createAlias, CreateRequest, listAliases, removeAlias, suggestAddress, updateAlias, userQuotaUsage } from './aliases';
 import { authenticate } from './auth';
 import { AppConfig, Env } from './config';
 import { getDestinationRow, refreshVerification, setDestination, toDestination } from './destinations';
@@ -16,7 +16,10 @@ export async function handleApi(req: Request, env: Env, cfg: AppConfig): Promise
     const caller = await authenticate(req, cfg);
 
     if (path === '/api/me' && method === 'GET') {
-      const destination = await refreshVerification(env, cfg, await getDestinationRow(env, caller.userId));
+      const [destination, quotas] = await Promise.all([
+        getDestinationRow(env, caller.userId).then((row) => refreshVerification(env, cfg, row)),
+        userQuotaUsage(env, caller.userId),
+      ]);
       return json(200, {
         email: caller.email,
         destination: toDestination(destination),
@@ -29,6 +32,7 @@ export async function handleApi(req: Request, env: Env, cfg: AppConfig): Promise
           maxCreationsPerUserPerDay: cfg.maxCreationsPerUserPerDay,
           maxAliasLifetimeDays: cfg.maxAliasLifetimeDays,
         },
+        quotas,
       });
     }
 

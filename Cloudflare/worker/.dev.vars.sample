@@ -1,4 +1,11 @@
-# Copy to .dev.vars (not committed) for `wrangler dev`.
+# Copy to .dev.vars (not committed) for `npm run dev`. Values here override "vars" in wrangler.jsonc.
 # DEV_USER_EMAIL skips Cloudflare Access, but only for requests to localhost.
 DEV_USER_EMAIL=you@example.com
-CF_API_TOKEN=<account API token with "Email Routing Addresses: Edit">
+ALIAS_DOMAINS=example-mail.test
+ACCESS_TEAM_DOMAIN=
+ACCESS_AUD=
+CF_ACCOUNT_ID=local
+ALLOWED_DESTINATION_DOMAINS=example.com
+# Without a real token, choosing a destination fails locally. To try the page, add a verified
+# destination by hand instead (see ../README.md, "Local development").
+CF_API_TOKEN=

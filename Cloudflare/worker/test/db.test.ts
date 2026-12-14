@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createAlias, listAliases, removeAlias, suggestAddress, updateAlias } from '../src/aliases';
+import { createAlias, listAliases, removeAlias, suggestAddress, updateAlias, userQuotaUsage } from '../src/aliases';
 import { loadConfig } from '../src/config';
 import { handleEmail, REJECT_REASON } from '../src/routing';
 import { runHousekeeping } from '../src/scheduled';
@@ -96,6 +96,14 @@ describe('creating aliases', () => {
 
     const monthly = loadConfig({ ...base, MAX_CREATIONS_PER_MONTH: '4' });
     await expect(createAlias(sam, {}, monthly, env)).rejects.toMatchObject({ code: 'monthly_limit' });
+  });
+
+  it('reports quota use for the page', async () => {
+    const a = await createAlias(pat, {}, cfg, env);
+    await createAlias(pat, {}, cfg, env);
+    await removeAlias(pat, a.address, env);
+    expect(await userQuotaUsage(env, pat.userId)).toEqual({ active: 1, today: 2 });
+    expect(await userQuotaUsage(env, sam.userId)).toEqual({ active: 0, today: 0 });
   });
 
   it('honours the pause switch', async () => {
