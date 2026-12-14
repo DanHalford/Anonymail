@@ -40,6 +40,7 @@ Aliases complement a password manager and multi-factor authentication. They don'
 | Edition | Folder | Mail delivered by | Needs |
 |---|---|---|---|
 | **Azure + Microsoft 365** | [`Azure/`](Azure/README.md) | Exchange Online. Each alias is a real address on your mailbox, with automatic folder sorting. | A Microsoft 365 tenant and an Azure subscription |
+| **Cloudflare** *(scaffold, in development)* | [`Cloudflare/`](Cloudflare/README.md) | Cloudflare Email Routing. A Worker forwards each alias to any verified inbox. | A Cloudflare account and a dedicated domain on Cloudflare DNS |
 
 Start with the edition's README for features, setup and costs.
 

@@ -1,0 +1,25 @@
+{
+  "name": "anonymail-cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Anonymail Cloudflare edition: API, email routing and expiry in one Worker, with D1.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply anonymail --local",
+    "db:migrate": "wrangler d1 migrations apply anonymail --remote",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "jose": "^5.9.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241205.0",
+    "@types/node": "^24.19.5",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8",
+    "wrangler": "^4.0.0"
+  }
+}

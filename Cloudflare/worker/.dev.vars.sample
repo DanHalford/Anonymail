@@ -1,0 +1,4 @@
+# Copy to .dev.vars (not committed) for `wrangler dev`.
+# DEV_USER_EMAIL skips Cloudflare Access, but only for requests to localhost.
+DEV_USER_EMAIL=you@example.com
+CF_API_TOKEN=<account API token with "Email Routing Addresses: Edit">

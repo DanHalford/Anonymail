@@ -6,6 +6,9 @@ Azure/web/public/config.json
 Azure/scripts/deploy.config.psd1
 Azure/scripts/.deploy-state.json
 Azure/infra/*.json
+Cloudflare/worker/wrangler.jsonc
+Cloudflare/worker/.dev.vars
+.wrangler/
 .vscode/
 .DS_Store
 coverage/
