@@ -1,5 +1,5 @@
 // Copy to wrangler.jsonc (not committed) and fill in the values marked <…>.
-// See ../README.md for the setup steps and ../docs/architecture.md for every setting.
+// See ../docs/setup.md for the setup steps and ../docs/architecture.md for every setting.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "anonymail",

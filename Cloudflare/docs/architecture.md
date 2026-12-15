@@ -1,9 +1,5 @@
 # Architecture: Cloudflare edition
 
-> **Status: early.** The Worker (API, email routing, expiry), its database schema and the web page
-> have been deployed and tested end to end on a real Cloudflare account. Parts of setup are still
-> manual, and some behaviour still needs testing. See [Not built yet](#not-built-yet).
-
 The Cloudflare edition gives people the same disposable aliases as the
 [Azure edition](../../Azure/docs/architecture.md), but delivers mail with **Cloudflare Email
 Routing** instead of Exchange Online. It needs no Microsoft 365 tenant and no Azure subscription.
@@ -291,7 +287,7 @@ Forwarding is never as clean as native delivery:
   `oid`, never by the email claim.
 - **Setup automation.** `scripts/Set-CatchAllWorker.ps1` points the domain's catch-all rule at
   the Worker. Creating the D1 database, the Access application and the API token is still manual
-  (see the README).
+  (see the [setup guide](setup.md)).
 - **Shared code.** `src/alias.ts` copies the Azure edition's naming and expiry rules. Moving
   them into a package that both editions import would stop the two drifting apart. That needs
   the Azure Functions build to cope with a sibling package, so it's a separate change.
