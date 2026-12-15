@@ -115,9 +115,11 @@ async function boot() {
     me = await api.me();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
-      // The Cloudflare Access session has expired; reloading sends the browser through sign-in again.
+      // Usually the Access session has expired, and reloading sends the browser through sign-in again.
+      // If it keeps coming back, the message says why the Worker refused the token (e.g. a wrong ACCESS_AUD).
       app.replaceChildren(h('section', { class: 'card' },
         h('p', {}, 'Your sign-in has expired.'),
+        h('p', { class: 'muted' }, err.message),
         h('button', { onclick: () => window.location.reload() }, 'Sign in again')));
       return;
     }

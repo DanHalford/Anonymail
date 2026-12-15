@@ -82,7 +82,9 @@ export function loadConfig(env: Vars): AppConfig {
   return {
     aliasDomains,
     // Access settings may be blank only when developing locally with DEV_USER_EMAIL.
-    accessTeamDomain: devUserEmail ? str(env, 'ACCESS_TEAM_DOMAIN') ?? '' : required(env, 'ACCESS_TEAM_DOMAIN'),
+    // Tolerates a pasted URL ("https://team.cloudflareaccess.com/"): only the host is wanted.
+    accessTeamDomain: (devUserEmail ? str(env, 'ACCESS_TEAM_DOMAIN') ?? '' : required(env, 'ACCESS_TEAM_DOMAIN'))
+      .replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase(),
     accessAud: devUserEmail ? str(env, 'ACCESS_AUD') ?? '' : required(env, 'ACCESS_AUD'),
     cfAccountId: required(env, 'CF_ACCOUNT_ID'),
     allowedUserEmailDomains: list(env, 'ALLOWED_USER_EMAIL_DOMAINS'),

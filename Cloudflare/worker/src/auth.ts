@@ -34,8 +34,11 @@ export async function authenticate(req: Request, cfg: AppConfig): Promise<Caller
       issuer: `https://${cfg.accessTeamDomain}`,
       audience: cfg.accessAud,
     }));
-  } catch {
-    throw new HttpError(401, 'unauthenticated', 'Your sign-in is invalid or has expired. Reload the page.');
+  } catch (err) {
+    // The reason (e.g. unexpected "aud" claim value) shows in `wrangler tail`; the token itself is never logged.
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn(`Access token rejected: ${reason} (team ${cfg.accessTeamDomain}, aud ${cfg.accessAud.slice(0, 8)}…)`);
+    throw new HttpError(401, 'unauthenticated', `Your Cloudflare Access sign-in was not accepted: ${reason}.`);
   }
   return checkCaller(payload, cfg);
 }
