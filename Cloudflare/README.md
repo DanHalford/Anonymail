@@ -4,9 +4,10 @@
 
 ### Disposable email aliases on your own domain, forwarded to any inbox. No Microsoft 365 needed.
 
-> **Status: early, not ready for use.** The Worker (API, mail forwarding, expiry), its database
-> and the web page are written and tested locally, but the edition hasn't been deployed to
-> Cloudflare or tested against real mail yet. See [Not built yet](docs/architecture.md#not-built-yet).
+> **Status: early, tested on a real Cloudflare account.** The edition has been deployed and
+> tested end to end: signing in through Access, verifying a destination, creating aliases,
+> forwarding real mail to a Microsoft 365 mailbox, and rejecting unknown, removed and expired aliases. Setup is still manual, and some things
+> still need testing before wider use. See [Not built yet](docs/architecture.md#not-built-yet).
 
 This edition gives people the same disposable aliases as the [Azure edition](../Azure/README.md),
 but delivers mail with **Cloudflare Email Routing**. A Cloudflare Worker receives every message
@@ -53,26 +54,53 @@ this edition suits up to about 200 people, and it does no spam filtering of its 
    npm run db:migrate
    ```
 
-3. **Create an account API token** with *Email Routing Addresses: Edit*, and store it as a secret:
+3. **Create an API token for the Worker** and store it as a secret. It needs the **Account**
+   permission *Email Routing Addresses: Edit* on the account that owns the alias domain. This is
+   an API token, not the Global API Key, and it isn't the Zone permission *Email Routing Rules*.
 
    ```powershell
    npx wrangler secret put CF_API_TOKEN
    ```
 
 4. **Protect the app hostname with Cloudflare Access.** In Zero Trust, add a self-hosted
-   application for the hostname, with a policy for the people allowed to use Anonymail. Copy the
-   application's **audience (AUD) tag** and your team domain into `wrangler.jsonc`.
-5. **Deploy:** `npm run deploy`. This builds the web page (`../web`) and deploys it with the Worker.
-6. **Send the alias domain's mail to the Worker:**
+   application for the hostname, with a policy for the people allowed to use Anonymail. Put your
+   team domain (for example `yourteam.cloudflareaccess.com`) in `ACCESS_TEAM_DOMAIN`. You'll also
+   need the application's **audience (AUD) tag** for `ACCESS_AUD`. The dashboard doesn't always
+   show it, so the next step gets it from your sign-in instead.
+5. **Deploy:** `npm run deploy`. This builds the web page (`../web`) and deploys it with the
+   Worker. It works with a placeholder `ACCESS_AUD`: the page will load but say
+   `unexpected "aud" claim value`. If so, open the browser console (F12) on the page and run the
+   line below, which prints the AUD tag from your Access sign-in cookie. Put it in `ACCESS_AUD`
+   and deploy again.
+
+   ```js
+   JSON.parse(atob(document.cookie.match(/CF_Authorization=([^;]+)/)[1].split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).aud
+   ```
+
+6. **Send the alias domain's mail to the Worker.** This sets the domain's catch-all rule to the
+   Worker. Without it, Cloudflare bounces every alias itself. Aliases don't appear as routing rules:
+   the catch-all sends all mail to the Worker, and the Worker looks the alias up.
 
    ```powershell
-   $env:CLOUDFLARE_API_TOKEN = '<token with Zone Read and Email Routing Rules Edit>'
+   $env:CLOUDFLARE_API_TOKEN = Read-Host 'Token with Zone Read and Email Routing Rules Edit' -MaskInput
    ../scripts/Set-CatchAllWorker.ps1 -ZoneName contoso-mail.com
    ```
 
-7. **Before real use, test with real mail**, including what a sender sees if the Worker fails,
-   and delivery to each mail provider your users have. See
-   [Deliverability](docs/architecture.md#deliverability).
+   Any routing rules you already have for particular addresses keep working: Cloudflare only uses
+   the catch-all for addresses with no rule of their own.
+7. **Test with real mail**, including delivery to each mail provider your users have. See
+   [Deliverability](docs/architecture.md#deliverability). `npx wrangler tail` shows the Worker's
+   log while you test.
+
+### Troubleshooting
+
+| What you see | Cause |
+|---|---|
+| "Your sign-in has expired" on every reload, with `unexpected "aud" claim value` | `ACCESS_AUD` is wrong or still a placeholder (step 5) |
+| The same, with `unexpected "iss" claim value` | `ACCESS_TEAM_DOMAIN` isn't your Zero Trust team domain |
+| "Cloudflare could not set up that destination", and `10000 Authentication error` in `wrangler tail` | `CF_API_TOKEN` lacks *Email Routing Addresses: Edit*, is for another account, or is the Global API Key. Check `CF_ACCOUNT_ID` too (step 3) |
+| Mail to an alias bounces with **5.1.1** "Address does not exist" | Cloudflare bounced it: the catch-all isn't sending to the Worker (step 6) |
+| Mail bounces with **5.7.1** "Address does not exist" | The Worker rejected it: the alias is unknown, removed or expired. This is the intended behaviour |
 
 ## Local development
 

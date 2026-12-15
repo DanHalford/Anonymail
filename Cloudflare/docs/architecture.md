@@ -1,8 +1,8 @@
 # Architecture: Cloudflare edition
 
 > **Status: early.** The Worker (API, email routing, expiry), its database schema and the web page
-> exist and are tested locally. The edition hasn't been deployed or tested against real mail yet,
-> and parts of setup are still manual. See [Not built yet](#not-built-yet).
+> have been deployed and tested end to end on a real Cloudflare account. Parts of setup are still
+> manual, and some behaviour still needs testing. See [Not built yet](#not-built-yet).
 
 The Cloudflare edition gives people the same disposable aliases as the
 [Azure edition](../../Azure/docs/architecture.md), but delivers mail with **Cloudflare Email
@@ -119,7 +119,14 @@ The `email` handler:
      has one, `X-Anonymail-Tag: <tag>`.
    - **Reject** in every other case: an unknown, removed or expired address, or an unverified
      destination. The sender sees the same permanent "Address does not exist" error in each case,
-     so a rejection doesn't reveal whether an address ever existed.
+     so a rejection doesn't reveal whether an address ever existed. Cloudflare sends it with the
+     code 5.7.1. Its own bounce, for an address no rule covers, says the same with 5.1.1.
+
+     Rejecting is deliberate, rather than accepting and silently dropping the mail. The refusal
+     happens during the SMTP conversation, so it goes to the sending server and can't create
+     backscatter to forged senders. A hard bounce makes most senders stop mailing a removed alias,
+     and tells a legitimate sender their mail didn't arrive. Hiding whether an address exists gains
+     little, because generated aliases can't practically be guessed.
 4. Updates the alias's counters after replying, through `ctx.waitUntil`: `received_count`,
    `last_received_at` and `last_sender_domain` (from the `From` header) on forward, or
    `rejected_count` on rejection. The counters don't hold up delivery.
@@ -271,8 +278,17 @@ Forwarding is never as clean as native delivery:
 
 ## Not built yet
 
-- **A real deployment.** Nothing has run on Cloudflare yet: Access, the catch-all rule, the
-  verification email and forwarding real mail all need testing end to end.
+- **Further testing.** Tested on a real account: Access sign-in, destination verification, the
+  catch-all rule, forwarding to a Microsoft 365 mailbox, and rejection of unknown, removed and
+  expired aliases. Still to test: what a sender sees if the Worker fails (for example a D1
+  outage), and delivery to other mail providers. One Microsoft 365
+  mailbox working is a good sign but not proof: senders with strict DMARC policies may still be
+  refused (see [Deliverability](#deliverability)).
+- **Sign-in without Cloudflare Access.** Signing in currently needs a Zero Trust Access
+  application, which is free for up to 50 users. Access can already offer Google and Microsoft
+  Entra ID as sign-in methods. The Worker could instead run the OpenID Connect sign-in itself,
+  removing Zero Trust from setup; users would be identified by Google `sub` or Entra `tid` +
+  `oid`, never by the email claim.
 - **Setup automation.** `scripts/Set-CatchAllWorker.ps1` points the domain's catch-all rule at
   the Worker. Creating the D1 database, the Access application and the API token is still manual
   (see the README).
