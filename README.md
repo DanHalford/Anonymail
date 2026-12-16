@@ -2,10 +2,11 @@
 
 # Anonymail
 
-### Disposable email aliases on your own domain, for about the price of a coffee a month.
+### Disposable email aliases on your own domain, hosted on Cloudflare's free tier or alongside Microsoft 365.
 
-Hand out a different address to every newsletter, webshop and SaaS trial. When one starts
-attracting spam, remove it, and you'll know exactly who leaked it.
+Hand out a different address to every newsletter, webshop and SaaS trial. Give the short-lived
+ones an expiry date and they clean themselves up. When one starts attracting spam, remove it,
+and you'll know exactly who leaked it.
 
 ## Why a different address for every service?
 
@@ -30,6 +31,10 @@ A unique alias per service breaks those links:
 - **You know who leaked it.** Each alias was only ever given to one company. When spam or phishing
   arrives on it, you know where it came from.
 - **You can shut it off.** Remove the alias and the mail stops. Nothing else is affected.
+- **Short-term addresses expire on their own.** Signing up for a competition, a one-off purchase or
+  a free trial? Set an expiry date when you create the alias and it removes itself once that date
+  passes. There's no list of old addresses to remember to tidy up, and nothing left for a later
+  breach to expose.
 - **Phishing stands out.** An email claiming to be your bank but sent to the alias you gave a
   webshop is obviously fake.
 
