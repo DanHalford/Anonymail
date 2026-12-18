@@ -285,9 +285,10 @@ Forwarding is never as clean as native delivery:
   Entra ID as sign-in methods. The Worker could instead run the OpenID Connect sign-in itself,
   removing Zero Trust from setup; users would be identified by Google `sub` or Entra `tid` +
   `oid`, never by the email claim.
-- **Setup automation.** `scripts/Set-CatchAllWorker.ps1` points the domain's catch-all rule at
-  the Worker. Creating the D1 database, the Access application and the API token is still manual
-  (see the [setup guide](setup.md)).
+- **Setup automation.** The scripts in `scripts/` do everything except switching on Zero Trust,
+  which Cloudflare's API can't do. They authenticate with a bootstrap token that can only create
+  tokens, and give each step a one-hour token with just the permissions it needs (see the
+  [setup guide](setup.md)).
 - **Shared code.** `src/alias.ts` copies the Azure edition's naming and expiry rules. Moving
   them into a package that both editions import would stop the two drifting apart. That needs
   the Azure Functions build to cope with a sibling package, so it's a separate change.

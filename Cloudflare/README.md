@@ -30,25 +30,30 @@ and Exchange Online Protection, and delivery that keeps working when Anonymail i
   is only available on apex domains.
 - A hostname for the Anonymail app (for example `anonymail.contoso.com`) on a zone in the same
   account.
-- Node.js 20 or later, and PowerShell 7 for the setup script.
+- Node.js 20 or later, and PowerShell 7 for the setup scripts.
 
 Limits to know about: Cloudflare allows **200 verified destination addresses per account**, so
 this edition suits up to about 200 people, and it does no spam filtering of its own.
 
 ## Setting it up
 
-**Follow the [step-by-step setup guide](docs/setup.md).** It covers every click and command, how
-to check each step worked, and a troubleshooting table. In outline:
+**Follow the [step-by-step setup guide](docs/setup.md).** Setup scripts do almost all the work,
+much as in the Azure edition:
 
-1. Turn on **Email Routing** for the alias domain.
-2. Create the **D1 database**.
-3. Put **Cloudflare Access** in front of the app hostname, and note its team domain and AUD tag.
-4. Fill in `wrangler.jsonc`, create the tables and **deploy**.
-5. Give the Worker an **API token** (Account > *Email Routing Addresses: Edit*) as the
-   `CF_API_TOKEN` secret.
-6. Sign in, choose your destination inbox and click Cloudflare's verification link.
-7. Point the domain's **catch-all rule** at the Worker. Until then, every alias bounces.
-8. Test with real mail.
+```powershell
+Copy-Item scripts/deploy.config.sample.psd1 scripts/deploy.config.psd1   # then edit it
+./scripts/0-Test-Prerequisites.ps1   # tools, sign-in, domains, Zero Trust
+./scripts/1-Enable-EmailRouting.ps1  # MX, SPF and DKIM on each alias domain
+./scripts/2-Configure-Access.ps1     # sign-in page, policy and Access application
+./scripts/3-Deploy-Worker.ps1        # database, wrangler.jsonc, deploy, the Worker's API token
+./scripts/4-Set-CatchAll.ps1         # send the alias domains' mail to the Worker
+./scripts/5-Test-Deployment.ps1      # end-to-end checks
+```
+
+Before running them you switch on Cloudflare Zero Trust once in the dashboard, sign Wrangler in,
+and create one API token from the **Create Additional Tokens** template. The scripts are safe to
+re-run: re-run step 3 to ship an update or a settings change. `scripts/Remove-Anonymail.ps1`
+removes everything. The guide also covers doing each step by hand in the dashboard.
 
 ## Local development
 
@@ -89,7 +94,7 @@ serves the page on http://localhost:5173 and passes `/api` through to the Worker
 | `worker/src/auth.ts` | Cloudflare Access token verification |
 | `worker/src/alias.ts` | Naming and expiry rules, shared in behaviour with the Azure edition |
 | `worker/migrations/` | D1 schema |
-| `scripts/Set-CatchAllWorker.ps1` | Points the alias domain's catch-all rule at the Worker |
+| `scripts/` | Guided setup, verification and removal |
 | `docs/setup.md` | Step-by-step setup guide, with troubleshooting |
 | `docs/architecture.md` | The design |
 

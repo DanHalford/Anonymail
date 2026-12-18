@@ -7,6 +7,9 @@ Azure/scripts/deploy.config.psd1
 Azure/scripts/.deploy-state.json
 Azure/infra/*.json
 Cloudflare/worker/wrangler.jsonc
+Cloudflare/worker/wrangler.jsonc.bak
+Cloudflare/scripts/deploy.config.psd1
+Cloudflare/scripts/.deploy-state.json
 Cloudflare/worker/.dev.vars
 .wrangler/
 .vscode/
